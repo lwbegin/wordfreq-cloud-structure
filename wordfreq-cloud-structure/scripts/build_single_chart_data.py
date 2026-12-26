@@ -118,7 +118,6 @@ def main() -> None:
     parser.add_argument("--config", required=True)
     parser.add_argument("--mode", choices=["surface", "concept"], default=None,
                         help="surface=raw token counts; concept=merge rows whose audit canonical points to another word")
-    parser.add_argument("--no-audit", action="store_true", help="Mechanical fallback: include all words without semantic audit")
     parser.add_argument("--output-name", default=None, help="Output JSON filename")
     args = parser.parse_args()
 
@@ -141,19 +140,14 @@ def main() -> None:
     split_enabled = bool(sel_cfg.get("split_long_terms", True))
     split_max = int(sel_cfg.get("split_max_len", 5) or 0)
 
-    if args.no_audit:
-        data_rows = freq["rows"]
-        audit, overrides = {}, {}
-        candidate_words: set[str] = set()
-    else:
-        unified_path = out / "unified_candidates.json"
-        if not unified_path.is_file():
-            raise SystemExit("ERROR: unified_candidates.json missing; run merge_single_channels.py after the independent LLM extraction step")
-        unified_candidates = read_json(unified_path).get("candidates", [])
-        data_rows = unified_candidates
-        candidate_words = {r["word"] for r in data_rows}
-        audit = read_audit(out / "llm_audit.json", candidate_words, text_norm)
-        overrides = read_overrides(out / "human_overrides.csv", candidate_words, text_norm)
+    unified_path = out / "unified_candidates.json"
+    if not unified_path.is_file():
+        raise SystemExit("ERROR: unified_candidates.json missing; run merge_single_channels.py after the independent LLM extraction step")
+    unified_candidates = read_json(unified_path).get("candidates", [])
+    data_rows = unified_candidates
+    candidate_words = {r["word"] for r in data_rows}
+    audit = read_audit(out / "llm_audit.json", candidate_words, text_norm)
+    overrides = read_overrides(out / "human_overrides.csv", candidate_words, text_norm)
 
     stats = defaultdict(int)
     merged_rows = []
@@ -163,7 +157,7 @@ def main() -> None:
         word = row["word"]
         override = overrides.get(word)
         item = audit.get(word, {})
-        decision = (override or {}).get("decision") or item.get("decision") or ("keep" if args.no_audit else "unreviewed")
+        decision = (override or {}).get("decision") or item.get("decision") or "unreviewed"
         ov_canonical = ((override or {}).get("canonical") or "").strip()
         audit_canonical = (item.get("canonical") or "").strip()
         ext_canonical = (row.get("canonical") or "").strip()
@@ -294,22 +288,14 @@ def main() -> None:
         "heading": "方法｜机械词频 + LLM分词 + LLM校验",
         "lines": ["机械词频与LLM独立分词形成候选池", "LLM复核价值、过滤噪声，程序计数"],
     }
-    if args.no_audit:
-        method = {
-            "heading": "方法｜机械词频（未做语义校验）",
-            "lines": ["程序统计词频与每千有效词次", "未启用LLM语义过滤，结果仅作机械基线"],
-        }
-
     footer = chart_cfg.get("footer_note")
     if not footer:
         footer = (f"仅取正文；字号与色深越大表示词频越高；词旁小字为出现次数（次）。"
                   f"按图上独立计数排序取前 {max_words} 词入图（计数>0的审计保留词共 {len(counted)} 个，其余未显示）。")
         if split_enabled and split_max > 0:
             footer += f"超过{split_max}字的术语已二次拆分、汇入短词。"
-        if mode == "concept" and not args.no_audit:
+        if mode == "concept":
             footer += "同概念变体按审计表归并计数。"
-        if args.no_audit:
-            footer += "本图未做语义校验。"
 
     meta = {
         "title": chart_cfg.get("title") or "单篇文章核心用语词云",
@@ -322,8 +308,8 @@ def main() -> None:
         },
         "selection": {"max_words": max_words, "selected": len(chart_rows), "kept_before_limit": len(counted),
                       "split_long_terms": split_enabled, "split_max_len": split_max},
-        "count_mode": "no_audit" if args.no_audit else mode,
-        "semantic_audit": not args.no_audit,
+        "count_mode": mode,
+        "semantic_audit": True,
         "summary": {
             "tokens": n,
             "vocab": int(summary["vocab"]),
@@ -332,7 +318,7 @@ def main() -> None:
         "footer_note": footer,
     }
     chart = {"meta": meta, "words": chart_rows}
-    name = args.output_name or ("chart_data_single_no_audit.json" if args.no_audit else f"chart_data_single_{mode}.json")
+    name = args.output_name or f"chart_data_single_{mode}.json"
     write_json(out / name, chart)
     print(f"mode={meta['count_mode']} selected={len(chart_rows)} kept_before_limit={len(counted)}")
     print(f"audit stats: {dict(stats)}")
