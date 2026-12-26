@@ -36,7 +36,7 @@ description: "对1篇或2篇中文文章自动做可复核的词频与结构分�
    - `single_chart`：每篇单篇词云的标题模板（如 `{short_name}｜核心用语词云`）、文件名、方法说明、脚注。
    - `chart`：两篇重叠图的标题、区域标签、方法说明、脚注（只对 2 篇生效）。
    - `structure`：可选 `min_pair_count`、`min_edge_weight`。
-2. 若来源是 PDF 或网页链接，先用网页抓取工具（链接）或 PDF 读取工具（PDF）抽正文，保存为 UTF-8 文本；脚本只读文本文件。如果原文含摘要、参考文献等版式内容，用 `start_marker`/`end_marker` 裁出正文。
+2. 若来源是 PDF 或网页链接，先用网页抓取工具（链接）或 PDF 读取工具（PDF）抽取正文，保存为 UTF-8 文本；脚本只读文本文件。如果原文含摘要、参考文献等版式内容，用 `start_marker`/`end_marker` 裁出正文。
 
 ## 执行流程
 
@@ -127,7 +127,7 @@ python3 "$SKILL_DIR/scripts/finalize_unified.py" --config config.json
 python3 "$SKILL_DIR/scripts/finalize_unified.py" --config config.json --no-audit
 ```
 
-会生成机械词频基线的单篇词云、结构图和（2 篇时）重叠词云图，并在方法说明和脚注中明确标注“未做语义校验”。
+会生成机械词频基线的单篇词云、结构图和（2 篇时）重叠图，并在方法说明和脚注中明确标注“未做语义校验”。
 
 ## 输出目录与交付
 
