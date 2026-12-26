@@ -121,7 +121,6 @@ def main() -> None:
     parser.add_argument("--config", required=True)
     parser.add_argument("--mode", choices=["surface", "concept"], default=None,
                         help="surface=raw token counts; concept=merge rows whose audit canonical points to another word")
-    parser.add_argument("--no-audit", action="store_true", help="Mechanical fallback: include all words without semantic audit")
     parser.add_argument("--output-name", default=None, help="Output JSON filename (default chart_data_<mode>.json)")
     args = parser.parse_args()
 
@@ -149,20 +148,15 @@ def main() -> None:
     split_enabled = bool(sel_cfg.get("split_long_terms", True))
     split_max = int(sel_cfg.get("split_max_len", 5) or 0)
 
-    if args.no_audit:
-        # Pure mechanical fallback: no LLM extraction and no semantic audit.
-        data_rows = freq["rows"]
-        audit, overrides = {}, {}
-    else:
-        unified_path = out / "unified_candidates.json"
-        if not unified_path.is_file():
-            raise SystemExit("ERROR: unified_candidates.json missing; run merge_channels.py after the independent LLM extraction step")
-        unified_candidates = read_json(unified_path).get("candidates", [])
-        data_rows = unified_candidates
-        candidate_words = {r["word"] for r in data_rows}
-        allowed_override_words = mechanical_words | candidate_words
-        audit = read_audit(out / "llm_audit.json", candidate_words, text_a_norm, text_b_norm)
-        overrides = read_overrides(out / "human_overrides.csv", allowed_override_words, text_a_norm, text_b_norm)
+    unified_path = out / "unified_candidates.json"
+    if not unified_path.is_file():
+        raise SystemExit("ERROR: unified_candidates.json missing; run merge_channels.py after the independent LLM extraction step")
+    unified_candidates = read_json(unified_path).get("candidates", [])
+    data_rows = unified_candidates
+    candidate_words = {r["word"] for r in data_rows}
+    allowed_override_words = mechanical_words | candidate_words
+    audit = read_audit(out / "llm_audit.json", candidate_words, text_a_norm, text_b_norm)
+    overrides = read_overrides(out / "human_overrides.csv", allowed_override_words, text_a_norm, text_b_norm)
 
     stats = defaultdict(int)
     merged_rows = []
@@ -172,7 +166,7 @@ def main() -> None:
         word = row["word"]
         override = overrides.get(word)
         item = audit.get(word, {})
-        decision = (override or {}).get("decision") or item.get("decision") or ("keep" if args.no_audit else "unreviewed")
+        decision = (override or {}).get("decision") or item.get("decision") or "unreviewed"
         ov_canonical = ((override or {}).get("canonical") or "").strip()
         audit_canonical = (item.get("canonical") or "").strip()
         ext_canonical = (row.get("canonical") or "").strip()
@@ -369,9 +363,6 @@ def main() -> None:
         "heading": "方法｜机械词频 + LLM分词 + LLM校验",
         "lines": ["机械词频与LLM独立分词形成候选池", "LLM复核价值、过滤噪声，程序计数"],
     }
-    if args.no_audit:
-        method = {"heading": "方法｜机械词频（未做语义校验）", "lines": ["程序统计词频与每千有效词次", "未启用LLM语义过滤，结果仅作机械基线"]}
-
     left_meta = {
         "id": ida,
         "short_name": a.get("short_name", ida),
@@ -395,10 +386,8 @@ def main() -> None:
                   f"各区域按计数取前上限：独有 {n_unique_a}/{n_unique_b} 词，重叠 {n_overlap} 词。")
         if split_enabled and split_max > 0:
             footer += f"超过{split_max}字的术语已二次拆分、汇入短词。"
-        if mode == "concept" and not args.no_audit:
+        if mode == "concept":
             footer += "同概念变体按审计表归并计数。"
-        if args.no_audit:
-            footer += "本图未做语义校验。"
     meta = {
         "title": chart_cfg.get("title") or "两篇文章用语分布与重叠比较",
         "method_note": method,
@@ -408,8 +397,8 @@ def main() -> None:
         "selection": {"left": len(left), "overlap": len(overlap), "right": len(right),
                       "max_unique_each": n_unique_a, "max_unique_each_b": n_unique_b, "max_overlap": n_overlap,
                       "split_long_terms": split_enabled, "split_max_len": split_max},
-        "count_mode": "no_audit" if args.no_audit else mode,
-        "semantic_audit": not args.no_audit,
+        "count_mode": mode,
+        "semantic_audit": True,
         "summary": {
             "tokens_a": na, "tokens_b": nb,
             "vocab_a": summary["vocab_a"], "vocab_b": summary["vocab_b"],
@@ -419,7 +408,7 @@ def main() -> None:
         "footer_note": footer,
     }
     chart = {"meta": meta, "left": left, "overlap": overlap, "right": right}
-    name = args.output_name or ("chart_data_no_audit.json" if args.no_audit else f"chart_data_{mode}.json")
+    name = args.output_name or f"chart_data_{mode}.json"
     write_json(out / name, chart)
     print(f"mode={meta['count_mode']} selected: left={len(left)}, overlap={len(overlap)}, right={len(right)}")
     print(f"audit stats: {dict(stats)}")
