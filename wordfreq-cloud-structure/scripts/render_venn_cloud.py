@@ -484,7 +484,6 @@ def main() -> None:
         candidates = [
             out / f"chart_data_{mode}.json",
             out / f"chart_data_{'surface' if mode == 'concept' else 'concept'}.json",
-            out / "chart_data_no_audit.json",
         ]
         data_path = next((p for p in candidates if p.is_file()), out / f"chart_data_{mode}.json")
     data = read_json(data_path)
