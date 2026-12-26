@@ -60,7 +60,7 @@ def main() -> None:
     chart_path = resolve_path(base, args.data) if args.data else None
     if chart_path is None:
         sel_cfg = cfg.get("selection", {}) or {}
-        candidates = [out / f"chart_data_{sel_cfg.get('count_mode', 'concept')}.json", out / "chart_data_concept.json", out / "chart_data_no_audit.json", out / "chart_data_surface.json"]
+        candidates = [out / f"chart_data_{sel_cfg.get('count_mode', 'concept')}.json", out / "chart_data_concept.json", out / "chart_data_surface.json"]
         chart_path = next((p for p in candidates if p.is_file()), None)
     if chart_path is None or not chart_path.is_file():
         errors.append("no chart_data_*.json found")
@@ -70,6 +70,8 @@ def main() -> None:
         valid["chart_data"] = str(chart_path)
         valid["count_mode"] = meta.get("count_mode")
         valid["semantic_audit"] = meta.get("semantic_audit")
+        check(meta.get("semantic_audit") is True, "chart data is not semantically audited (semantic_audit != true)", errors)
+        check(meta.get("count_mode") in ("concept", "surface"), "chart data has invalid count_mode", errors)
         sel_cfg = cfg.get("selection", {}) or {}
         lim = {"left": int(sel_cfg.get("unique_each", 50)), "overlap": int(sel_cfg.get("overlap", 40)), "right": int(sel_cfg.get("unique_each_b", sel_cfg.get("unique_each", 50)))}
         for region in ("left", "overlap", "right"):
