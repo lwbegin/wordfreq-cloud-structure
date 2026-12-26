@@ -481,7 +481,12 @@ def main() -> None:
     if data_path is None:
         sel_cfg = cfg.get("selection", {}) or {}
         mode = sel_cfg.get("count_mode", "concept")
-        data_path = out / f"chart_data_{mode}.json"
+        candidates = [
+            out / f"chart_data_{mode}.json",
+            out / f"chart_data_{'surface' if mode == 'concept' else 'concept'}.json",
+            out / "chart_data_no_audit.json",
+        ]
+        data_path = next((p for p in candidates if p.is_file()), out / f"chart_data_{mode}.json")
     data = read_json(data_path)
     html, report = build_html(data, cfg)
     html_path = resolve_path(base, args.html) if args.html else out / (chart_cfg.get("html_name", "venn_wordcloud.html"))
