@@ -249,19 +249,59 @@ def main() -> None:
     right_pool = sorted([r for r in counted if r["count_b"] > 0 and r["count_a"] == 0], key=lambda r: (-r["count_b"], r["word"]))
     overlap_pool = sorted([r for r in counted if r["count_a"] > 0 and r["count_b"] > 0], key=lambda r: (-r["avg_per1000"], r["word"]))
 
-    left_words = [r["word"] for r in left_pool[:n_unique_a]]
-    overlap_words = [r["word"] for r in overlap_pool[:n_overlap]]
-    right_words = [r["word"] for r in right_pool[:n_unique_b]]
-    sel_words = set(left_words) | set(overlap_words) | set(right_words)
+    pending = (
+        {r["word"] for r in left_pool[:n_unique_a]}
+        | {r["word"] for r in overlap_pool[:n_overlap]}
+        | {r["word"] for r in right_pool[:n_unique_b]}
+    )
 
-    # Chart-closed recount: allocate occurrences ONLY among displayed words so
-    # every raw occurrence of a shown word is either counted in itself or absorbed
-    # by a longer SHOWN word (never by an off-chart kept term).
-    display_map = {literal: final for literal, final in keep_pairs if final in sel_words}
-    for w in sel_words:
-        display_map.setdefault(w, w)
-    disp_a = count_independent_occurrences(text_a_norm, display_map)
-    disp_b = count_independent_occurrences(text_b_norm, display_map)
+    def _closed_counts(sel: set[str]) -> tuple[dict[str, int], dict[str, int]]:
+        """Chart-closed recount: allocate occurrences ONLY among displayed words so
+        every raw occurrence of a shown word is either counted in itself or absorbed
+        by a longer SHOWN word (never by an off-chart kept term)."""
+        display_map = {literal: final for literal, final in keep_pairs if final in sel}
+        for w in sel:
+            display_map.setdefault(w, w)
+        return (count_independent_occurrences(text_a_norm, display_map),
+                count_independent_occurrences(text_b_norm, display_map))
+
+    # Chart-closed recount, then re-classify / re-sort / re-cap each zone by its own
+    # chart rate, and repeat until the displayed set stops changing. A word that only
+    # turns out to occur in both articles after off-chart absorbers are removed moves
+    # to overlap instead of staying a pseudo-unique word.
+    left_pool, right_pool, overlap_pool = [], [], []
+    disp_a, disp_b = {}, {}
+    sel_words: set[str] = set()
+    for _ in range(12):
+        da, db = _closed_counts(pending)
+        closure_rows = []
+        for w in sorted(pending):
+            ca, cb = da.get(w, 0), db.get(w, 0)
+            if ca == 0 and cb == 0:
+                continue
+            pa = round(ca / na * 1000, 3)
+            pb = round(cb / nb * 1000, 3)
+            closure_rows.append({
+                "word": w, "count_a": ca, "count_b": cb,
+                "per1000_a": pa, "per1000_b": pb,
+                "avg_per1000": round((pa + pb) / 2, 4), "total": ca + cb,
+            })
+        lp = sorted([r for r in closure_rows if r["count_a"] > 0 and r["count_b"] == 0], key=lambda r: (-r["count_a"], r["word"]))[:n_unique_a]
+        op = sorted([r for r in closure_rows if r["count_a"] > 0 and r["count_b"] > 0], key=lambda r: (-r["avg_per1000"], r["word"]))[:n_overlap]
+        rp = sorted([r for r in closure_rows if r["count_b"] > 0 and r["count_a"] == 0], key=lambda r: (-r["count_b"], r["word"]))[:n_unique_b]
+        new_sel = {r["word"] for r in lp} | {r["word"] for r in op} | {r["word"] for r in rp}
+        left_pool, overlap_pool, right_pool = lp, op, rp
+        disp_a, disp_b = da, db
+        if new_sel == pending:
+            sel_words = new_sel
+            break
+        pending = new_sel
+    else:
+        raise SystemExit("ERROR: chart-closed recount did not converge")
+
+    left_words = [r["word"] for r in left_pool]
+    overlap_words = [r["word"] for r in overlap_pool]
+    right_words = [r["word"] for r in right_pool]
 
     # Backfill audit table: count_* = all-kept independent count;
     # chart_count_* = chart-closed count for displayed words; raw_count_* = candidate pool count.
@@ -285,16 +325,7 @@ def main() -> None:
             r["chart_count_a"] = disp_a.get(final, 0)
             r["chart_count_b"] = disp_b.get(final, 0)
 
-    counted_display = {}
-    for w in sel_words:
-        ca, cb = disp_a.get(w, 0), disp_b.get(w, 0)
-        pa = round(ca / na * 1000, 3)
-        pb = round(cb / nb * 1000, 3)
-        counted_display[w] = {
-            "word": w, "count_a": ca, "count_b": cb,
-            "per1000_a": pa, "per1000_b": pb,
-            "avg_per1000": round((pa + pb) / 2, 4), "total": ca + cb,
-        }
+    counted_display = {r["word"]: r for r in (left_pool + overlap_pool + right_pool)}
 
     def chart_row(r: dict, zone: str) -> dict:
         if zone == "overlap":
