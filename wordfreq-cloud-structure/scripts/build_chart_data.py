@@ -19,7 +19,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from common import article_pair, load_config, output_dir, read_json, write_json
+from common import article_pair, count_independent_occurrences, load_config, output_dir, read_json, write_json
 
 DECISIONS = {"keep", "exclude", "review"}
 
@@ -56,9 +56,12 @@ def read_audit(path: Path, candidate_words: set[str],
             errors.append(f"invalid decision for {word!r}: {decision!r} (use keep/exclude/review)")
             continue
         canonical = str(item.get("canonical", "") or "").strip()
+        relation = str(item.get("relation", "") or "").strip().lower()
         if canonical and canonical != word:
             if norm(canonical).lower() not in text_a_norm.lower() and norm(canonical).lower() not in text_b_norm.lower():
                 errors.append(f"canonical {canonical!r} for {word!r} is not an original expression in either article")
+            if relation not in ("abbreviation", "synonym"):
+                errors.append(f"canonical merge for {word!r} is not allowed: relation={relation!r} (only abbreviation, or a strongly evidenced synonym, may be merged; containment/hierarchy is forbidden)")
         evidence_a = str(item.get("evidence_a", "") or "").strip()
         evidence_b = str(item.get("evidence_b", "") or "").strip()
         if evidence_a and norm(evidence_a) not in text_a_norm:
@@ -70,7 +73,7 @@ def read_audit(path: Path, candidate_words: set[str],
             "category": str(item.get("category", "")).strip(),
             "reason": str(item.get("reason", "")).strip(),
             "canonical": canonical,
-            "relation": str(item.get("relation", "") or "").strip(),
+            "relation": relation or "none",
             "evidence_a": evidence_a,
             "evidence_b": evidence_b,
         }
@@ -143,6 +146,8 @@ def main() -> None:
     n_unique_a = int(sel_cfg.get("unique_each", 50))
     n_unique_b = int(sel_cfg.get("unique_each_b", n_unique_a))
     n_overlap = int(sel_cfg.get("overlap", 40))
+    split_enabled = bool(sel_cfg.get("split_long_terms", True))
+    split_max = int(sel_cfg.get("split_max_len", 5) or 0)
 
     if args.no_audit:
         # Pure mechanical fallback: no LLM extraction and no semantic audit.
@@ -161,14 +166,29 @@ def main() -> None:
 
     stats = defaultdict(int)
     merged_rows = []
-    bucket: dict[str, dict] = {}
+    keep_pairs: list[tuple[str, str]] = []
 
     for row in data_rows:
         word = row["word"]
         override = overrides.get(word)
         item = audit.get(word, {})
         decision = (override or {}).get("decision") or item.get("decision") or ("keep" if args.no_audit else "unreviewed")
-        canonical = (override or {}).get("canonical") or item.get("canonical") or ""
+        ov_canonical = ((override or {}).get("canonical") or "").strip()
+        audit_canonical = (item.get("canonical") or "").strip()
+        ext_canonical = (row.get("canonical") or "").strip()
+        ext_relation = (row.get("relation") or "none").strip().lower()
+        canonical, relation, canonical_source = "", "none", ""
+        if ov_canonical:
+            if ov_canonical != word:
+                canonical, relation, canonical_source = ov_canonical, "override", "human_override"
+            else:
+                canonical_source = "human_override_reset"
+        elif audit_canonical and audit_canonical != word:
+            canonical = audit_canonical
+            relation = (item.get("relation") or "none").strip().lower() or "none"
+            canonical_source = f"audit_{relation}"
+        elif ext_canonical and ext_canonical != word and ext_relation == "abbreviation":
+            canonical, relation, canonical_source = ext_canonical, "abbreviation", "extraction_abbreviation"
         reason = item.get("reason", "")
         category = item.get("category", "")
         if override and override.get("note"):
@@ -179,13 +199,13 @@ def main() -> None:
         if included and mode == "concept" and canonical and canonical != word:
             target = canonical
         if included:
-            slot = bucket.setdefault(target, {"word": target, "count_a": 0, "count_b": 0})
-            slot["count_a"] += row["count_a"]
-            slot["count_b"] += row["count_b"]
+            keep_pairs.append((word, target))
         merged_rows.append({
             "word": word,
-            "count_a": row["count_a"],
-            "count_b": row["count_b"],
+            "raw_count_a": row["count_a"],
+            "raw_count_b": row["count_b"],
+            "count_a": 0,
+            "count_b": 0,
             "per1000_a": row["per1000_a"],
             "per1000_b": row["per1000_b"],
             "source_mechanical": row.get("source_mechanical", True),
@@ -193,18 +213,33 @@ def main() -> None:
             "count_method": row.get("count_method", "mechanical_token"),
             "decision": decision,
             "canonical": canonical,
+            "relation": relation,
+            "canonical_source": canonical_source,
             "category": category,
             "reason": reason,
             "selected_zone": "",
+            "split": "",
         })
 
+    # Independent occurrence counting (longest kept term wins) in each article.
+    literal_to_final: dict[str, str] = {}
+    for literal, final in keep_pairs:
+        literal_to_final[literal] = final
+    for final in list(dict.fromkeys(literal_to_final.values())):
+        if final not in literal_to_final:
+            literal_to_final[final] = final
+    if split_enabled and split_max > 0:
+        literal_to_final = {lit: fin for lit, fin in literal_to_final.items() if len(fin) <= split_max}
+    counts_a = count_independent_occurrences(text_a_norm, literal_to_final)
+    counts_b = count_independent_occurrences(text_b_norm, literal_to_final)
+    final_words = sorted(set(counts_a) | set(counts_b))
     counted = []
-    for row in bucket.values():
-        ca, cb = row["count_a"], row["count_b"]
+    for w in final_words:
+        ca, cb = counts_a.get(w, 0), counts_b.get(w, 0)
         pa = round(ca / na * 1000, 3)
         pb = round(cb / nb * 1000, 3)
         counted.append({
-            "word": row["word"], "count_a": ca, "count_b": cb,
+            "word": w, "count_a": ca, "count_b": cb,
             "per1000_a": pa, "per1000_b": pb,
             "avg_per1000": round((pa + pb) / 2, 4),
             "total": ca + cb,
@@ -213,6 +248,53 @@ def main() -> None:
     left_pool = sorted([r for r in counted if r["count_a"] > 0 and r["count_b"] == 0], key=lambda r: (-r["count_a"], r["word"]))
     right_pool = sorted([r for r in counted if r["count_b"] > 0 and r["count_a"] == 0], key=lambda r: (-r["count_b"], r["word"]))
     overlap_pool = sorted([r for r in counted if r["count_a"] > 0 and r["count_b"] > 0], key=lambda r: (-r["avg_per1000"], r["word"]))
+
+    left_words = [r["word"] for r in left_pool[:n_unique_a]]
+    overlap_words = [r["word"] for r in overlap_pool[:n_overlap]]
+    right_words = [r["word"] for r in right_pool[:n_unique_b]]
+    sel_words = set(left_words) | set(overlap_words) | set(right_words)
+
+    # Chart-closed recount: allocate occurrences ONLY among displayed words so
+    # every raw occurrence of a shown word is either counted in itself or absorbed
+    # by a longer SHOWN word (never by an off-chart kept term).
+    display_map = {literal: final for literal, final in keep_pairs if final in sel_words}
+    for w in sel_words:
+        display_map.setdefault(w, w)
+    disp_a = count_independent_occurrences(text_a_norm, display_map)
+    disp_b = count_independent_occurrences(text_b_norm, display_map)
+
+    # Backfill audit table: count_* = all-kept independent count;
+    # chart_count_* = chart-closed count for displayed words; raw_count_* = candidate pool count.
+    for r in merged_rows:
+        r["chart_count_a"] = ""
+        r["chart_count_b"] = ""
+        if r["decision"] != "keep":
+            r["count_a"] = r["count_b"] = 0
+            r["per1000_a"] = r["per1000_b"] = 0.0
+            continue
+        final = r["canonical"] if (mode == "concept" and r["canonical"] and r["canonical"] != r["word"]) else r["word"]
+        ca = counts_a.get(final, 0)
+        cb = counts_b.get(final, 0)
+        r["count_a"] = ca
+        r["count_b"] = cb
+        r["per1000_a"] = round(ca / na * 1000, 3)
+        r["per1000_b"] = round(cb / nb * 1000, 3)
+        if split_enabled and split_max > 0 and len(final) > split_max:
+            r["split"] = "yes"
+        if final in sel_words:
+            r["chart_count_a"] = disp_a.get(final, 0)
+            r["chart_count_b"] = disp_b.get(final, 0)
+
+    counted_display = {}
+    for w in sel_words:
+        ca, cb = disp_a.get(w, 0), disp_b.get(w, 0)
+        pa = round(ca / na * 1000, 3)
+        pb = round(cb / nb * 1000, 3)
+        counted_display[w] = {
+            "word": w, "count_a": ca, "count_b": cb,
+            "per1000_a": pa, "per1000_b": pb,
+            "avg_per1000": round((pa + pb) / 2, 4), "total": ca + cb,
+        }
 
     def chart_row(r: dict, zone: str) -> dict:
         if zone == "overlap":
@@ -226,9 +308,9 @@ def main() -> None:
             rate = r["count_b"]
         return {**r, "count_text": count_text, "rate": rate, "zone": zone}
 
-    left = [chart_row(r, "left") for r in left_pool[:n_unique_a]]
-    overlap = [chart_row(r, "overlap") for r in overlap_pool[:n_overlap]]
-    right = [chart_row(r, "right") for r in right_pool[:n_unique_b]]
+    left = [chart_row(counted_display[w], "left") for w in left_words if w in counted_display]
+    overlap = [chart_row(counted_display[w], "overlap") for w in overlap_words if w in counted_display]
+    right = [chart_row(counted_display[w], "right") for w in right_words if w in counted_display]
 
     zone_map = {}
     for zname, rows_sel in (("left", left), ("overlap", overlap), ("right", right)):
@@ -238,11 +320,18 @@ def main() -> None:
         row["selected_zone"] = zone_map.get(row["word"], "") if row["decision"] == "keep" else ""
 
     # Audit table for traceability (all mechanical words, not just selected).
-    audit_fields = ["word", "count_a", "count_b", "per1000_a", "per1000_b", "source_mechanical", "source_llm", "count_method", "decision", "canonical", "category", "reason", "selected_zone"]
+    audit_fields = ["word", "count_a", "count_b", "chart_count_a", "chart_count_b", "raw_count_a", "raw_count_b", "per1000_a", "per1000_b", "source_mechanical", "source_llm", "count_method", "decision", "canonical", "relation", "canonical_source", "category", "reason", "selected_zone", "split"]
     with (out / "audit_merged.csv").open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=audit_fields)
         writer.writeheader()
         writer.writerows([{k: r.get(k, "") for k in audit_fields} for r in merged_rows])
+
+    merge_fields = ["word", "count_a", "count_b", "chart_count_a", "chart_count_b", "raw_count_a", "raw_count_b", "decision", "canonical", "relation", "canonical_source"]
+    merge_rows = [r for r in merged_rows if r.get("canonical") and r.get("canonical") != r["word"]]
+    with (out / "merge_audit.csv").open("w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=merge_fields)
+        writer.writeheader()
+        writer.writerows([{k: r.get(k, "") for k in merge_fields} for r in merge_rows])
 
     chart_cfg = cfg.get("chart", {}) or {}
     method = chart_cfg.get("method_note") or {
@@ -270,8 +359,11 @@ def main() -> None:
     }
     footer = chart_cfg.get("footer_note")
     if not footer:
-        footer = ("两篇均取正文。独有词为原始次数，重叠词为每千有效词次（‰，"
-                  f"{left_meta['short_name']}/{right_meta['short_name']}）。")
+        footer = ("两篇均取正文。独有词为图上独立次数，重叠词为每千有效词次（‰，"
+                  f"{left_meta['short_name']}/{right_meta['short_name']}）。"
+                  f"各区域按计数取前上限：独有 {n_unique_a}/{n_unique_b} 词，重叠 {n_overlap} 词。")
+        if split_enabled and split_max > 0:
+            footer += f"超过{split_max}字的术语已二次拆分、汇入短词。"
         if mode == "concept" and not args.no_audit:
             footer += "同概念变体按审计表归并计数。"
         if args.no_audit:
@@ -282,7 +374,9 @@ def main() -> None:
         "left": left_meta,
         "right": right_meta,
         "overlap_label": chart_cfg.get("overlap_label") or "重叠",
-        "selection": {"left": len(left), "overlap": len(overlap), "right": len(right)},
+        "selection": {"left": len(left), "overlap": len(overlap), "right": len(right),
+                      "max_unique_each": n_unique_a, "max_unique_each_b": n_unique_b, "max_overlap": n_overlap,
+                      "split_long_terms": split_enabled, "split_max_len": split_max},
         "count_mode": "no_audit" if args.no_audit else mode,
         "semantic_audit": not args.no_audit,
         "summary": {

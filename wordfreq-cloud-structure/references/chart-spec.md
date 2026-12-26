@@ -23,6 +23,8 @@
 - 右侧独有：`count_b > 0` 且 `count_a == 0`，按原始次数降序取前 `selection.unique_each_b` 个。
 - 重叠：两侧计数均大于 0，按两侧每千词次的平均值降序取前 `selection.overlap` 个。
 - 只展示审计决定为 `keep` 的词；`exclude`、`review`、未审计的词不入图，但在 `audit_merged.csv` 中留存。
+- **最终计数口径**：只按最终入图的词做“最长术语优先”的独立出现计数（每处文字只归给一个词；嵌套在更长入图词里的部分不重复计入短词；不在图中的更长词不吸收次数）。`audit_merged.csv` 同时保留 `raw_count`（候选池原始计数）、`count`（全部保留词口径的独立计数）、`chart_count`（图上闭环计数）。
+- **长术语二次拆分**：`selection.split_long_terms`（默认 true）开启时，长度超过 `split_max_len`（默认 5）的显示词不进入计数词表，程序按最长匹配自动拆散、成分回灌短词，无法回灌的碎片丢弃；被拆的长词在 `audit_merged.csv` 中标记 `split=yes`。图脚注注明“超过 N 字的术语已二次拆分、汇入短词”。
 - `--mode surface` 使用审计后的原始词形计数；`--mode concept` 再把审计表中 `canonical` 指向同一词条的记录合并计数。两种结果都可输出，主图使用配置中的 `selection.count_mode`。
 
 ## 版式

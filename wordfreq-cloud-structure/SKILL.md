@@ -17,6 +17,8 @@ description: "对1篇或2篇中文文章自动做可复核的词频与结构分�
 ## 核心原则
 
 - 计数由程序完成，LLM 不改频次、不编造数字。
+- **独立出现计数（最长术语优先）**：每个词的次数 = 它在原文中“独立出现”的次数——程序只在**最终入图的词之间**按“最长术语优先”扫描原文：每处文字只归给一个词，嵌套在更长入图词里的部分不重复计入短词（如“技能人才”61 次 = 被“高技能人才”吸收 48 次 + 独立 13 次，图上只记 13 次）；独立出现为 0 的伪词自动不出图。不在图中的更长词不会吸收任何次数，因此图上的每个词都能闭环对账：`原文出现 = 图上次数 + 被更长入图词吸收次数`。`audit_merged.csv` 同时保留 `raw_count`（候选池原始计数）、`count`（全部保留词口径的独立计数）和 `chart_count`（最终图上闭环计数）。
+- **长术语二次拆分**：长度超过 `selection.split_max_len`（默认 5，即 >5 字）的显示词不进入计数词表，程序按最长匹配自动退到它内部的短词、成分回灌短词，无法回灌的碎片自动丢弃；被拆的长词在 `audit_merged.csv` 中标记 `split=yes`。目的是避免过长术语（如“现代职业教育体系”“高技能人才集群培养”）整体频次低而被连带忽略，保证词频与词云的完整性；宁可让“体系/机制”类后缀虚高，也不漏低频有意义的成分，虚高词可经 `human_overrides.csv` 由使用者移除。默认开启（`split_long_terms: true`），可在配置关闭。
 - **LLM/Agent 不得编造词语**：独立分词阶段提出的 `term` 必须逐字来自原文；价值审计阶段只能逐字审计双通道并集候选池中已有的词；`canonical` 和 `evidence` 必须是原文出现过的原词/原句片段。程序校验不通过会直接报错，禁止把编造的词当分析结果。
 - 不预置领域词表或案例专用变体表；领域词典、停用词均通过配置由用户可选提供。
 - 质量优先：默认候选池保留全部机械词，不做速度导向的截断；速度靠缓存与分阶段执行优化。
@@ -30,11 +32,11 @@ description: "对1篇或2篇中文文章自动做可复核的词频与结构分�
 1. 复制 `assets/config.template.json` 到工作目录，改名为 `config.json`，填写：
    - `articles`：**保留 1 个或 2 个文章对象**。要处理单篇时删掉第二个对象即可；每个对象 `id`、`file`、`title` 必填，`short_name`、作者、`start_marker`/`end_marker` 可选。文件路径写相对于 `config.json` 的路径或绝对路径。
    - `tokenization`：可选领域词典 `user_dict`、停用词 `stopwords`、`min_length`。
-   - `selection`：`max_words`（每篇单篇词云入图上限，默认 90）、`count_mode`（`concept` 或 `surface`）；两篇时还可用 `unique_each`、`unique_each_b`、`overlap` 控制重叠图取词数。
+   - `selection`：`max_words`（每篇单篇词云入图上限，默认 90）、`count_mode`（`concept` 或 `surface`）、`split_long_terms`（是否二次拆分过长术语，默认 `true`）、`split_max_len`（超过该字数的显示词被拆分，默认 5）；两篇时还可用 `unique_each`、`unique_each_b`、`overlap` 控制重叠图取词数。
    - `single_chart`：每篇单篇词云的标题模板（如 `{short_name}｜核心用语词云`）、文件名、方法说明、脚注。
    - `chart`：两篇重叠图的标题、区域标签、方法说明、脚注（只对 2 篇生效）。
    - `structure`：可选 `min_pair_count`、`min_edge_weight`。
-2. 若来源是 PDF 或网页链接，先由 Agent 读取/抓取并保存为 UTF-8 文本；脚本只读文本文件。如果原文含摘要、参考文献等版式内容，用 `start_marker`/`end_marker` 裁出正文。
+2. 若来源是 PDF 或网页链接，先用网页抓取工具（链接）或 PDF 读取工具（PDF）抽取正文，保存为 UTF-8 文本；脚本只读文本文件。如果原文含摘要、参考文献等版式内容，用 `start_marker`/`end_marker` 裁出正文。
 
 ## 执行流程
 
@@ -66,13 +68,13 @@ python3 "$SKILL_DIR/scripts/prepare_unified.py" --config config.json
 ```json
 {
   "terms": [
-    {"term": "原文原词或短语", "evidence": "逐字原文连续片段", "category": "核心概念", "reason": "提取理由"}
+    {"term": "原文原词（原子词元）", "type": "atomic", "canonical": "", "evidence": "逐字原文连续片段", "category": "核心概念", "reason": "提取理由"}
   ],
   "notes": []
 }
 ```
 
-硬性要求：`term` 与 `evidence` 必须逐字来自该篇清洗文本，不得编造、改写或用同义词替换；LLM 不输出词频。
+硬性要求：`term` 与 `evidence` 必须逐字来自该篇清洗文本，不得编造、改写或用同义词替换；LLM 不输出词频。只提“原子词元”（最小且完整的概念单元），可组合长短语拆开提，仅简称/全称可在 `canonical` 指向规范词条（`relation=abbreviation`），同义词默认不归并、上下位/包含关系禁止归并；详见 `references/llm-extraction-protocol.md` 的“术语粒度与类型标签”。
 
 ### 第 3 步：合并双通道
 

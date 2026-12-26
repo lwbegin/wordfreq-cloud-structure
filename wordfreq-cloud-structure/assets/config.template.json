@@ -45,7 +45,9 @@
     "unique_each": 50,
     "unique_each_b": 50,
     "overlap": 40,
-    "count_mode": "concept"
+    "count_mode": "concept",
+    "split_long_terms": true,
+    "split_max_len": 5
   },
   "structure": {
     "min_pair_count": 2,
