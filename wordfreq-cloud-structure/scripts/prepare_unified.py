@@ -95,7 +95,12 @@ def main() -> None:
             "cleaning": cleaning,
             "tokenization": tok_cfg,
             "audit": {"candidate_pool_size": int(audit_cfg.get("candidate_pool_size", 0))},
-            "selection": {"max_words": max_words, "count_mode": count_mode},
+            "selection": {
+                "max_words": max_words,
+                "count_mode": count_mode,
+                "split_long_terms": bool(selection.get("split_long_terms", True)),
+                "split_max_len": int(selection.get("split_max_len", 5)),
+            },
             "structure": structure_cfg,
             "chart": {
                 "title": single_title,
@@ -133,6 +138,8 @@ def main() -> None:
                 "unique_each_b": int(selection.get("unique_each_b", selection.get("unique_each", 50))),
                 "overlap": int(selection.get("overlap", 40)),
                 "count_mode": count_mode,
+                "split_long_terms": bool(selection.get("split_long_terms", True)),
+                "split_max_len": int(selection.get("split_max_len", 5)),
             },
             "structure": structure_cfg,
             "chart": cfg.get("chart", {}) or {},

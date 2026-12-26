@@ -126,15 +126,15 @@ def main() -> None:
         aid = str(art["id"])
         adir = out / "articles" / aid
         cfg_single = str(adir / "config_single.json")
+        chart_name = "chart_data_single_no_audit.json" if args.no_audit else f"chart_data_single_{mode}.json"
         if args.no_audit:
             run([sys.executable, str(SCRIPT_DIR / "build_single_chart_data.py"), "--config", cfg_single, "--no-audit"], adir)
         else:
             run([sys.executable, str(SCRIPT_DIR / "build_single_chart_data.py"), "--config", cfg_single, "--mode", mode], adir)
-        run([sys.executable, str(SCRIPT_DIR / "render_single_cloud.py"), "--config", cfg_single], adir)
+        run([sys.executable, str(SCRIPT_DIR / "render_single_cloud.py"), "--config", cfg_single, "--data", chart_name], adir)
         run([sys.executable, str(SCRIPT_DIR / "analyze_single_structure.py"), "--config", cfg_single], adir)
         run([sys.executable, str(SCRIPT_DIR / "render_structure_figures.py"), "--config", cfg_single], adir)
-        run([sys.executable, str(SCRIPT_DIR / "validate_single_outputs.py"), "--config", cfg_single], adir)
-        chart_name = "chart_data_single_no_audit.json" if args.no_audit else f"chart_data_single_{mode}.json"
+        run([sys.executable, str(SCRIPT_DIR / "validate_single_outputs.py"), "--config", cfg_single, "--data", chart_name], adir)
         chart = json.loads((adir / chart_name).read_text(encoding="utf-8"))
         summary["articles"].append({
             "article_id": aid,
@@ -154,13 +154,14 @@ def main() -> None:
     if len(articles) == 2:
         odir = out / "overlap"
         cfg_overlap = str(odir / "config.json")
+        chart_name = "chart_data_no_audit.json" if args.no_audit else f"chart_data_{mode}.json"
         if args.no_audit:
             run([sys.executable, str(SCRIPT_DIR / "build_chart_data.py"), "--config", cfg_overlap, "--no-audit"], odir)
         else:
             combine_overlap_audit(cfg, out, odir)
             run([sys.executable, str(SCRIPT_DIR / "build_chart_data.py"), "--config", cfg_overlap, "--mode", mode], odir)
-        run([sys.executable, str(SCRIPT_DIR / "render_venn_cloud.py"), "--config", cfg_overlap], odir)
-        run([sys.executable, str(SCRIPT_DIR / "validate_outputs.py"), "--config", cfg_overlap], odir)
+        run([sys.executable, str(SCRIPT_DIR / "render_venn_cloud.py"), "--config", cfg_overlap, "--data", chart_name], odir)
+        run([sys.executable, str(SCRIPT_DIR / "validate_outputs.py"), "--config", cfg_overlap, "--data", chart_name], odir)
         summary["overlap"] = {
             "dir": str(odir),
             "venn_wordcloud_png": str(odir / "venn_wordcloud.png"),
