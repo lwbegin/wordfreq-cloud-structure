@@ -72,7 +72,6 @@ def load_chart_path(cfg: dict, base: Path, out: Path, explicit: str | None) -> P
     candidates = [
         out / f"chart_data_{mode}.json",
         out / "chart_data_concept.json",
-        out / "chart_data_no_audit.json",
         out / "chart_data_surface.json",
     ]
     for p in candidates:
