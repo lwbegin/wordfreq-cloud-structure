@@ -59,7 +59,7 @@ def main() -> None:
         sel_cfg = cfg.get("selection", {}) or {}
         mode = sel_cfg.get("count_mode", "concept")
         candidates = [out / f"chart_data_single_{mode}.json", out / "chart_data_single_concept.json",
-                      out / "chart_data_single_no_audit.json", out / "chart_data_single_surface.json"]
+                      out / "chart_data_single_surface.json"]
         chart_path = next((p for p in candidates if p.is_file()), None)
     if chart_path is None or not chart_path.is_file():
         errors.append("no chart_data_single_*.json found")
@@ -69,6 +69,8 @@ def main() -> None:
         valid["chart_data"] = str(chart_path)
         valid["count_mode"] = meta.get("count_mode")
         valid["semantic_audit"] = meta.get("semantic_audit")
+        check(meta.get("semantic_audit") is True, "chart data is not semantically audited (semantic_audit != true)", errors)
+        check(meta.get("count_mode") in ("concept", "surface"), "chart data has invalid count_mode", errors)
         lim = int((cfg.get("selection", {}) or {}).get("max_words", 80))
         rows = chart.get("words", [])
         check(len(rows) <= lim, f"words exceed selection limit {lim}", errors)

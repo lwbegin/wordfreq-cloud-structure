@@ -21,7 +21,6 @@ def find_chart(out, cfg):
     candidates = [
         out / f"chart_data_single_{mode}.json",
         out / f"chart_data_single_{'surface' if mode == 'concept' else 'concept'}.json",
-        out / "chart_data_single_no_audit.json",
     ]
     for p in candidates:
         if p.is_file():
