@@ -40,15 +40,10 @@ def run(cmd: list[str], cwd: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Merge channels for per-article and optional overlap workspaces.")
     parser.add_argument("--config", required=True)
-    parser.add_argument("--no-audit", action="store_true", help="Skip LLM extraction merge and use mechanical baseline only")
     args = parser.parse_args()
 
     cfg, base = load_unified_config(args.config)
     out = output_root(cfg, base)
-    if args.no_audit:
-        print("no-audit mode: skipped channel merge")
-        return
-
     articles = cfg["articles"]
     article_terms: dict[str, dict[str, dict]] = {}
     for art in articles:

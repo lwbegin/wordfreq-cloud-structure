@@ -113,24 +113,20 @@ def combine_overlap_audit(cfg, out, odir) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Finalize unified single/pair outputs.")
     parser.add_argument("--config", required=True)
-    parser.add_argument("--no-audit", action="store_true", help="Use mechanical baseline without semantic audit")
     args = parser.parse_args()
 
     cfg, base = load_unified_config(args.config)
     out = output_root(cfg, base)
     mode = (cfg.get("selection", {}) or {}).get("count_mode", "concept")
     articles = cfg["articles"]
-    summary = {"mode": "pair" if len(articles) == 2 else "single", "semantic_audit": not args.no_audit, "articles": [], "overlap": None}
+    summary = {"mode": "pair" if len(articles) == 2 else "single", "semantic_audit": True, "articles": [], "overlap": None}
 
     for art in articles:
         aid = str(art["id"])
         adir = out / "articles" / aid
         cfg_single = str(adir / "config_single.json")
-        chart_name = "chart_data_single_no_audit.json" if args.no_audit else f"chart_data_single_{mode}.json"
-        if args.no_audit:
-            run([sys.executable, str(SCRIPT_DIR / "build_single_chart_data.py"), "--config", cfg_single, "--no-audit"], adir)
-        else:
-            run([sys.executable, str(SCRIPT_DIR / "build_single_chart_data.py"), "--config", cfg_single, "--mode", mode], adir)
+        chart_name = f"chart_data_single_{mode}.json"
+        run([sys.executable, str(SCRIPT_DIR / "build_single_chart_data.py"), "--config", cfg_single, "--mode", mode], adir)
         run([sys.executable, str(SCRIPT_DIR / "render_single_cloud.py"), "--config", cfg_single, "--data", chart_name], adir)
         run([sys.executable, str(SCRIPT_DIR / "analyze_single_structure.py"), "--config", cfg_single], adir)
         run([sys.executable, str(SCRIPT_DIR / "render_structure_figures.py"), "--config", cfg_single], adir)
@@ -154,12 +150,9 @@ def main() -> None:
     if len(articles) == 2:
         odir = out / "overlap"
         cfg_overlap = str(odir / "config.json")
-        chart_name = "chart_data_no_audit.json" if args.no_audit else f"chart_data_{mode}.json"
-        if args.no_audit:
-            run([sys.executable, str(SCRIPT_DIR / "build_chart_data.py"), "--config", cfg_overlap, "--no-audit"], odir)
-        else:
-            combine_overlap_audit(cfg, out, odir)
-            run([sys.executable, str(SCRIPT_DIR / "build_chart_data.py"), "--config", cfg_overlap, "--mode", mode], odir)
+        chart_name = f"chart_data_{mode}.json"
+        combine_overlap_audit(cfg, out, odir)
+        run([sys.executable, str(SCRIPT_DIR / "build_chart_data.py"), "--config", cfg_overlap, "--mode", mode], odir)
         run([sys.executable, str(SCRIPT_DIR / "render_venn_cloud.py"), "--config", cfg_overlap, "--data", chart_name], odir)
         run([sys.executable, str(SCRIPT_DIR / "validate_outputs.py"), "--config", cfg_overlap, "--data", chart_name], odir)
         summary["overlap"] = {

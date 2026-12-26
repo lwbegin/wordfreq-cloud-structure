@@ -15,7 +15,7 @@
 - 机械已有词用机械计数；LLM 独有短语用原文精确子串出现次数计数（`llm_phrase_substring`）。
 - `audit.candidate_pool_size` 默认 `0`：保留全部机械词作为候选，不按频次截断，质量优先。
 - `audit.variant_pool_size` 默认 `0`：保留全部字符串包含候选，不按分数截断。
-- 正数表示用户显式设置的候选上限，仅在明确需要缩小审阅范围时使用。
+- 正数表示用户显式设置的候选上限，仅在明确需要缩审阅范围时使用。
 
 ## 选词规则
 
@@ -37,11 +37,11 @@
 - 重叠词的计数写作 `A侧每千词次/B侧每千词次`，分两行放在词下；独有词在词后显示原始次数。
 - 布局失败时按字号逐级缩小重试（1.0 → 0.9 → 0.8 → 0.7 → 0.6）；仍失败则报错，不静默丢词。
 
-## 依赖与降级
+## 依赖与前置条件
 
 - Python 依赖：`jieba`；PNG 渲染需要 `playwright` 和可用的 Chromium。
-- 没有 LLM 可用时：使用 `build_chart_data.py --no-audit` 生成机械词频基线图，并在方法说明和脚注中明确标注“未做语义校验”。
-- 有 LLM 时：先按 `references/llm-extraction-protocol.md` 独立提取词语并运行 `merge_channels.py`，再按 `references/audit-protocol.md` 产出 `llm_audit.json`，最后由程序合并计数。
+- 语义校验是必需环节：先按 `references/llm-extraction-protocol.md` 独立提取词语并运行 `merge_channels.py`，再按 `references/audit-protocol.md` 产出 `llm_audit.json`，最后由程序合并计数；缺少 LLM 提取或审计文件时脚本直接报错。
+- 机械词频基线保留在 `mechanical_frequency_all.csv`，可用于对照，但不单独出图。
 
 ## 单篇模式版式（独立功能）
 
