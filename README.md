@@ -47,7 +47,7 @@ pip install jieba matplotlib playwright
 playwright install chromium
 ```
 
-不生成 PNG 时可以不安装 `playwright`；不生成结构图时可以不安装 `matplotlib`；没有 LLM 时可用 `--no-audit` 输出机械词频基线图。
+不生成 PNG 时可以不安装 `playwright`；不生成结构图时可以不安装 `matplotlib`。语义校验（LLM 独立分词 + LLM 价值审计）是必需环节，本版本不提供跳过审计的 `--no-audit` 降级路径。
 
 ## 快速使用
 
@@ -89,7 +89,7 @@ playwright install chromium
 └── unified_report.json
 ```
 
-无 LLM 降级：在 `finalize_unified.py` 后加 `--no-audit`，输出未做语义审计的机械基线结果并在报告中说明。
+语义校验是必需环节：第 2—4 步（LLM 独立分词 → 合并双通道 → LLM 价值审计）缺一不可；缺少对应文件时 `finalize_unified.py` 会直接报错。机械词频基线保留在 `mechanical_frequency_all.csv` 供对照。
 
 ## 输入与配置
 
