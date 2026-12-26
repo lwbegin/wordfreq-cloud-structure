@@ -65,8 +65,23 @@ def main() -> None:
         ev = str(item.get("evidence", "") or "").strip()
         if not ev or norm(ev) not in text_norm:
             errors.append(f"LLM term {term!r}: evidence missing or not an exact quote from the article")
+        wtype = str(item.get("type", "atomic") or "atomic").strip() or "atomic"
+        canonical = str(item.get("canonical", "") or "").strip()
+        relation = str(item.get("relation", "none") or "none").strip().lower()
+        if relation not in ("none", "abbreviation", "synonym", "uncertain"):
+            errors.append(f"LLM term {term!r}: invalid relation {relation!r}; allowed: none|abbreviation|synonym|uncertain")
+        if canonical:
+            if relation != "abbreviation":
+                errors.append(f"LLM term {term!r}: canonical merge is only allowed for abbreviations (relation='abbreviation'); got relation={relation!r}. Synonyms/containment are not auto-merged at extraction stage")
+            if canonical == term:
+                errors.append(f"LLM term {term!r}: canonical must differ from term itself")
+            elif norm(canonical) not in text_norm:
+                errors.append(f"LLM term {term!r}: canonical {canonical!r} is not an original expression in the article")
         llm_items[term] = {
             "term": term,
+            "type": wtype,
+            "relation": relation,
+            "canonical": canonical,
             "evidence": ev,
             "category": str(item.get("category", "")).strip(),
             "reason": str(item.get("reason", "")).strip(),
@@ -79,7 +94,8 @@ def main() -> None:
     unified: dict[str, dict] = {}
 
     def make_row(word: str, count: int, source_mech: bool, source_llm: bool,
-                 count_method: str, evidence: str = "", llm_category: str = "", llm_reason: str = "") -> dict:
+                 count_method: str, evidence: str = "", llm_category: str = "", llm_reason: str = "",
+                 wtype: str = "", canonical: str = "", relation: str = "none") -> dict:
         return {
             "word": word,
             "count": count,
@@ -90,6 +106,9 @@ def main() -> None:
             "evidence": evidence,
             "llm_category": llm_category,
             "llm_reason": llm_reason,
+            "type": wtype,
+            "canonical": canonical,
+            "relation": relation,
         }
 
     for r in mech_candidates:
@@ -105,17 +124,22 @@ def main() -> None:
                 "evidence": item["evidence"],
                 "llm_category": item["category"],
                 "llm_reason": item["reason"],
+                "type": item["type"],
+                "relation": item["relation"],
+                "canonical": item["canonical"],
             })
             both_count += 1
         elif term in mech_rows:
             r = mech_rows[term]
             unified[term] = make_row(term, int(r["count"]), True, True, "mechanical_token",
-                                     item["evidence"], item["category"], item["reason"])
+                                     item["evidence"], item["category"], item["reason"],
+                                     item["type"], item["canonical"], item["relation"])
             both_count += 1
         else:
             count = text_norm.count(norm(term))
             unified[term] = make_row(term, count, False, True, "llm_phrase_substring",
-                                     item["evidence"], item["category"], item["reason"])
+                                     item["evidence"], item["category"], item["reason"],
+                                     item["type"], item["canonical"], item["relation"])
             llm_only_count += 1
 
     rows = sorted(unified.values(), key=lambda r: (-r["count"], r["word"]))
@@ -131,7 +155,7 @@ def main() -> None:
     }
     write_json(out / "unified_candidates.json", {"meta": meta, "candidates": rows})
 
-    fields = ["word", "source_mechanical", "source_llm", "count_method", "count", "per1000"]
+    fields = ["word", "source_mechanical", "source_llm", "count_method", "count", "per1000", "type", "relation", "canonical"]
     with (out / "channel_comparison.csv").open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fields)
         writer.writeheader()

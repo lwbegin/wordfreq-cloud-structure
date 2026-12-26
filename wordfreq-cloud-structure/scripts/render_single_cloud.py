@@ -222,6 +222,9 @@ def build_html(data, cfg):
     title_fs = 40 if len(title) <= 20 else max(22.0, min(40.0, 760.0 / max(1, len(title))))
     method_txt = method_html(meta.get("method_note"))
     selected = len(items)
+    sel_meta = meta.get("selection", {}) or {}
+    max_words = int(sel_meta.get("max_words", selected) or selected)
+    kept_before = int(sel_meta.get("kept_before_limit", selected) or selected)
     tokens = int(summary.get("tokens", 0))
     vocab = int(summary.get("vocab", 0))
     short_name = escape(str(art.get("short_name", "文章")))
@@ -297,7 +300,7 @@ svg {{ position: absolute; left: 0; top: 0; width: {W}px; height: 960px; }}
 <main data-canvas-root style="width:{W}px;height:{H}px;">
   <div class="method">{method_txt}</div>
   <h1>{escape(title)}</h1>
-  <div class="meta"><b>{selected}</b> 入图词型 · 有效词 <b>{tokens:,}</b> · 词型 <b>{vocab:,}</b><span class="art-title">{short_name} · 《{art_title}》</span></div>
+  <div class="meta"><b>{selected}</b>/{kept_before} 入图词型（上限 {max_words}） · 有效词 <b>{tokens:,}</b> · 词型 <b>{vocab:,}</b><span class="art-title">{short_name} · 《{art_title}》</span></div>
 
   <div class="stage">
     <svg viewBox="0 0 1600 960" aria-hidden="true">

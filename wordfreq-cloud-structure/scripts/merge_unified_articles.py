@@ -90,6 +90,9 @@ def main() -> None:
                 base_item = article_terms[ida].get(term) or article_terms[idb].get(term) or {}
                 union_terms.append({
                     "term": term,
+                    "type": base_item.get("type", "atomic"),
+                    "relation": base_item.get("relation", "none"),
+                    "canonical": base_item.get("canonical", ""),
                     "evidence_a": ea,
                     "evidence_b": eb,
                     "category": base_item.get("category", ""),
