@@ -90,6 +90,7 @@ def main() -> None:
             "term": term,
             "type": wtype,
             "canonical": canonical,
+            "relation": relation,
             "evidence_a": ev_a,
             "evidence_b": ev_b,
             "category": str(item.get("category", "")).strip(),
